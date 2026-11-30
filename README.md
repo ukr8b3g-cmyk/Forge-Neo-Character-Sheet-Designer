@@ -2,7 +2,7 @@
 
 # Forge Neo Character Sheet Designer
 
-**v0.9** · A Forge Neo extension for making character reference sheets with Qwen Image 2.1.
+**v0.9.1** · A Forge Neo extension for making character reference sheets with Qwen Image 2.1.
 
 Start with a character reference and generate matching portraits and full-body views. Edit the instructions for any view, regenerate that view, and review the candidate before using it in the sheet.
 
@@ -13,6 +13,8 @@ Standard 5 shows two portraits and three full-body views. Select a view below th
 ## Install
 
 Use a [Forge Neo build with Qwen Image 2.1 support](https://github.com/Haoming02/sd-webui-forge-classic). Set up a compatible Qwen checkpoint, text encoder, and VAE in Forge first. The extension uses Forge's existing Qwen reference integration and Python environment.
+
+For ComfyUI, see the separate [Qwen Image 2.1 Character Sheet Designer](https://github.com/ukr8b3g-cmyk/Qwen-Image-2.1-Character-Sheet-Designer).
 
 1. Open **Extensions → Install from URL** in Forge Neo.
 2. Enter `https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git` and select **Install**.
@@ -38,7 +40,7 @@ git clone https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git
 | Head 6 | Front, left and right profiles, left and right three-quarter views, and rear | Individual views assembled into one sheet |
 | All 9 | Head 6 and Body 3 | Individual views assembled into one sheet |
 
-The preset sets the initial value of **Generate views separately**. You can change it after selecting a preset. In v0.9, the view list contains nine options. The older screenshots include dedicated outfit, hand, and footwear views from development builds.
+The preset sets the initial value of **Generate views separately**. You can change it after selecting a preset. The view list contains nine options. The older screenshots include dedicated outfit, hand, and footwear views from development builds.
 
 ## Interface
 
@@ -59,6 +61,8 @@ Add up to three supplementary images. Choose **Same character**, a face or head 
 ![Render settings and generation presets](docs/screenshots/render-settings.png)
 
 Save and load named presets for the Forge model and generation settings. Adjust **Steps**, **CFG**, and the composition size here. **Clothing shape** lets you retain the reference outfit or use **No clothing** for naturally uncovered subjects such as animals. The screenshot also shows the former **Outfit view** control.
+
+If a required size is blank, the extension names the field to fill in. If the combined sheet exceeds the size limit, reduce **Auto panel height** or turn off **Also assemble a sheet**. The extension checks the combined size before starting generation.
 
 ### Prompts
 
@@ -86,11 +90,13 @@ The extension builds on [Qwen Image 2.1 Character Sheet Designer v1.5.6](https:/
 
 ## 日本語
 
-**v0.9** · Forge Neoで、Qwen Image 2.1を使ってキャラクターの設定画を作る拡張です。参照画像から顔と全身を複数の方向で描き、必要なビューだけ指示を直して再生成できます。
+**v0.9.1** · Forge Neoで、Qwen Image 2.1を使ってキャラクターの設定画を作る拡張です。参照画像から顔と全身を複数の方向で描き、必要なビューだけ指示を直して再生成できます。
 
 ### インストール
 
 Qwen Image 2.1に対応するForge Neoと、対応するチェックポイント・テキストエンコーダー・VAEを用意します。 [Forge Neoのリポジトリ](https://github.com/Haoming02/sd-webui-forge-classic)
+
+ComfyUIで使う場合は、別配布の [Qwen Image 2.1 Character Sheet Designer](https://github.com/ukr8b3g-cmyk/Qwen-Image-2.1-Character-Sheet-Designer) を参照してください。
 
 1. Forge Neoの **Extensions → Install from URL** を開きます。
 2. `https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git` を入力してインストールします。
@@ -116,7 +122,7 @@ git clone https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git
 | 顔6面 | 正面、左右の横顔、左右の斜め顔、背面 | ビュー別に生成して合成 |
 | 全9面 | 顔6面と全身3面 | ビュー別に生成して合成 |
 
-プリセット選択後に**ビュー別に生成**を切り替えられます。v0.9の選択肢は9面です。上の開発中の画像には、旧版の衣装・手・履物の専用カットや**衣装の表示**欄も写っています。
+プリセット選択後に**ビュー別に生成**を切り替えられます。選択肢は9面です。上の開発中の画像には、旧版の衣装・手・履物の専用カットや**衣装の表示**欄も写っています。
 
 ### 各画面でできること
 
@@ -126,6 +132,8 @@ git clone https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git
 - **プロンプト**ではビュー別・部位別・共通の指示を編集できます。ビュー別の指示は**適用**で反映し、**基本指示を元に戻す**で初期化します。 [プロンプト編集の画像](docs/screenshots/prompts.png)
 - **配置と生成文**では、生成に使う配置ガイドとプロンプト全文を確認できます。 [プレビューの画像](docs/screenshots/layout-and-prompts.png)
 - 結果欄の下では、対象ビューの拡大・再生成・保存ができます。個別生成後は採用済みの画像を再合成でき、表示言語は自動・英語・日本語から選べます。 [結果操作の画像](docs/screenshots/result-actions.png)
+
+入力が必要なサイズ欄が空の場合は、欄の名前を表示します。合成サイズが上限を超える場合は生成前に案内が出ます。**自動配置の基準高**を下げるか、**個別画像をシートにも合成**をオフにしてください。
 
 ### 動作確認
 

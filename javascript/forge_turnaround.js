@@ -114,6 +114,7 @@ window.forgeTurnaroundUI = (() => {
         "採用中の画像と編集内容を保存しました。":"Sheet saved.", "保存した三面図を開きました。":"Saved sheet opened.",
         "自動保存しました。":"Auto-saved.", "自動保存できませんでした。":"Auto-save failed.",
         "生成を中断しました。":"Generation interrupted.", "生成に失敗しました。":"Generation failed.",
+        "シートのサイズが上限を超えています。基準高を下げるか、合成をオフにしてください。":"The sheet exceeds the size limit. Reduce Auto panel height or turn off Also assemble a sheet.",
         "幅と高さは8の倍数で指定してください。":"Use multiples of eight for width and height.",
         "LoRA が見つかりません:":"LoRA not found:", "正面の画像を選んでください。":"Select a front image.",
         "保存したシートのフォルダーを1つ選んでください。":"Choose one saved sheet folder.",

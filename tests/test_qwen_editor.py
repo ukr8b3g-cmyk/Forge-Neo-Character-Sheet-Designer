@@ -155,6 +155,96 @@ class QwenSheetTest(unittest.TestCase):
             with Image.open(next(p for p in saved if "body_back" in p.name)) as rear:
                 self.assertIn("rear", rear.info["parameters"])
 
+    def test_empty_active_size_fields_are_reported_before_rendering(self):
+        def sample(*args):
+            self.fail("Generation started with an empty required size")
+
+        with gr.Blocks() as block:
+            build_editor({}, sample, lambda: "active", lambda: Path("."), lambda _: None)
+        handlers = [fn.fn for fn in block.fns.values() if fn.fn]
+        generate, regenerate = [fn for fn in handlers if fn.__name__ == "run"]
+        preview = next(fn for fn in handlers if fn.__name__ == "preview_plan")
+        rebuild = next(fn for fn in handlers if fn.__name__ == "rebuild_sheet")
+        refresh = next(fn for fn in handlers if fn.__name__ == "refresh_results")
+        views = ["body_front"]
+        previous = {views[0]: (self.front, {"seed": 1})}
+        state = {"images": previous, "pending": None}
+        sampling = (8, "Euler", "Simple", 1, 3, "", -1)
+
+        for size_fields, expected in (
+            ((True, None, 1184, 1120), "Enter Width"),
+            ((True, 880, None, 1120), "Enter Height"),
+            ((True, None, None, 1120), "Enter Width and Height"),
+            ((False, 880, 1184, None), "Enter Auto panel height"),
+        ):
+            settings = self.settings(views, False)
+            settings[7:11] = size_fields
+            with self.subTest(size_fields=size_fields):
+                with self.assertRaisesRegex(gr.Error, expected):
+                    list(generate(state, views[0], False, False, False, "", *settings, *sampling))
+                with self.assertRaisesRegex(gr.Error, expected):
+                    list(regenerate(state, "body_3q_right", False, False, False, "", *settings, *sampling))
+                with self.assertRaisesRegex(gr.Error, expected):
+                    preview(state, False, "", *settings)
+                with self.assertRaisesRegex(gr.Error, expected):
+                    rebuild(state, False, *settings)
+                ids, cards, _, _ = refresh(views, "reference", state, views[0], False, *size_fields)
+                self.assertEqual(ids, views)
+                self.assertIs(cards["value"][0][0], self.front)
+                self.assertEqual(state, {"images": previous, "pending": None})
+
+        settings[7:11] = (True, 880, 1184, None)
+        item, = make_plan(*settings)[1]
+        self.assertEqual((item["width"], item["height"]), (880, 1184))
+        settings[7:11] = (False, None, None, 1120)
+        item, = make_plan(*settings)[1]
+        self.assertGreater(item["width"], 0)
+        self.assertGreater(item["height"], 0)
+
+    def test_individual_batch_checks_sheet_size_before_generating(self):
+        calls = []
+
+        def sample(prompt, config, seed, model, run):
+            calls.append(prompt)
+            return self.front, {"seed": 17}
+
+        with gr.Blocks() as block:
+            build_editor({}, sample, lambda: "active", lambda: Path("."), lambda _: None)
+        generate = next(fn.fn for fn in block.fns.values() if fn.fn and fn.fn.__name__ == "run")
+        views = list(EDITOR_PRESETS["detail"])
+        settings = self.settings(views, False)
+        settings[7] = False
+        previous = {views[0]: (self.front, {"seed": 1})}
+        state = {"images": previous, "pending": None}
+
+        def run(height, combine):
+            calls.clear()
+            settings[10] = height
+            return list(generate(state, views[0], True, combine, False, "", *settings,
+                                 8, "Euler", "Simple", 1, 3, "", -1))
+
+        for height in (6560, 8192):
+            with self.subTest(height=height):
+                rejected, = run(height, True)
+                self.assertIn("合成", rejected[3])
+                self.assertFalse(rejected[4]["active"])
+                self.assertFalse(calls)
+                self.assertIs(state["images"], previous)
+                self.assertNotIn("run", state)
+
+        completed = run(8192, False)[-1]
+        self.assertIn("完了 9/9", completed[3])
+        self.assertFalse(completed[4]["active"])
+        self.assertEqual(len(calls), len(views))
+        self.assertEqual(set(state["images"]), set(views))
+
+        combined = run(1120, True)[-1]
+        self.assertIn("完了 9/9", combined[3])
+        self.assertFalse(combined[4]["active"])
+        self.assertEqual(len(calls), len(views))
+        self.assertEqual(set(state["images"]), {*views, "assembled"})
+        self.assertEqual(set(state["assembled_boxes"]), set(views))
+
     def test_sheet_images_stay_with_their_original_view_selection(self):
         with gr.Blocks() as block:
             build_editor({}, None, lambda: "active", lambda: Path("."), lambda _: None)

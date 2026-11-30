@@ -42,6 +42,21 @@ RENDER_IDS = ("txt2img_steps", "txt2img_sampling", "txt2img_scheduler", "txt2img
               "txt2img_distilled_cfg_scale", "txt2img_neg_prompt", "txt2img_seed")
 
 
+def apply_render_size(size, manual, width, height, panel_height):
+    fields = (("幅", "Width", width), ("高さ", "Height", height)) if manual else (
+        ("自動配置の基準高", "Auto panel height", panel_height),
+    )
+    missing = [(ja, en) for ja, en, value in fields if value is None]
+    if missing:
+        ja_labels = "、".join(f"「{ja}」" for ja, _ in missing)
+        en_labels = " and ".join(en for _, en in missing)
+        raise StateValidationError(f"{ja_labels}を入力してください。 / Enter {en_labels}.", "missing_size")
+    if panel_height is not None:
+        size["body_height"] = int(panel_height)
+    if manual:
+        size.update(mode="manual", manual_width=int(width), manual_height=int(height))
+
+
 def make_plan(views, clothing, mode, hands, feet, layout, style, manual, width, height, panel_height,
               edits, parts, main, *extras, separate=False, strict=True):
     state = json.loads(DEFAULT_V12_STATE_JSON)
@@ -54,9 +69,7 @@ def make_plan(views, clothing, mode, hands, feet, layout, style, manual, width, 
     state.update(views=views, clothing_type=clothing, clothing_mode=mode, hand_state=hands,
                  footwear_state=feet, view_prompts=overrides, part_prompts=parts,
                  reference_roles=dict(zip(EXTRA_INPUTS, extras[1::2], strict=True)))
-    state["size"]["body_height"] = int(panel_height)
-    if manual:
-        state["size"].update(mode="manual", manual_width=int(width), manual_height=int(height))
+    apply_render_size(state["size"], manual, width, height, panel_height)
     saved = parse_v13_state(json.dumps(state))
     sources = dict(zip(("character_image", *EXTRA_INPUTS), (main, *extras[::2]), strict=True))
     plan = compile_output_plan_v13(effective_state(saved), strict=strict, use_layout_image=layout,
@@ -676,8 +689,11 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
     inputs = [views,clothing,mode,hands,feet,layout,style,manual,width,height,panel_height,
               edits,parts,main,*extras]
     def preview_plan(state, batch, extra, *values):
-        _, whole, _ = make_plan(*values, strict=False)
-        items = make_plan(*values, separate=True, strict=False)[1] if batch else whole
+        try:
+            _, whole, _ = make_plan(*values, strict=False)
+            items = make_plan(*values, separate=True, strict=False)[1] if batch else whole
+        except StateValidationError as exc:
+            raise gr.Error(str(exc)) from exc
         layout = whole[0]["layout"]
         if not batch and state.get("sheet_layout") == layout and state.get("sheet_boxes"):
             w,h = state["sheet"][0].size
@@ -809,9 +825,8 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
             # Use the generation plan for pending slots, including mixed and manual layouts.
             draft = json.loads(DEFAULT_V12_STATE_JSON)
             draft.update(views=ids, clothing_type=clothing)
-            draft["size"].update(mode="manual" if manual_size else "auto", manual_width=w,
-                                 manual_height=h, body_height=body_height)
             try:
+                apply_render_size(draft["size"], manual_size, w, h, body_height)
                 planned = compile_output_plan_v13(effective_state(draft), strict=False, use_layout_image=guided)
                 plan_layout = planned["items"][0]["layout"]
                 boxes = {p["id"]:panel_bounds(plan_layout,p) for p in plan_layout["panels"]}
@@ -859,9 +874,8 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
                 raise gr.Error("Enter steps and CFG / ステップ数とCFGを入力してください。")
             if state.get("pending"):
                 raise gr.Error("先に候補を採用または破棄してください。")
+            selected = values[0]
             if only:
-                if key not in values[0]:
-                    state.setdefault("extra_selection", {})[key] = list(values[0])
                 values[0] = [key]
             try:
                 saved, items, refs = make_plan(*values, separate=only or batch)
@@ -870,15 +884,21 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
             model = selected_model()
             if not model:
                 raise gr.Error("Select Qwen Image 2.1 in Forge.")
-            run_state = state["run"] = {"stop":False,"task":None,"started":monotonic()}
+            if only and key not in selected:
+                state.setdefault("extra_selection", {})[key] = list(selected)
+            batch_layout = None
+            batch_boxes = {}
             if batch and not only:
                 try:
-                    overview = make_plan(*values)[1][0]["layout"]
-                    batch_boxes = {p["id"]:panel_bounds(overview,p) for p in overview["panels"]}
+                    batch_layout = make_plan(*values)[1][0]["layout"]
+                    batch_boxes = {p["id"]:panel_bounds(batch_layout,p) for p in batch_layout["panels"]}
                 except StateValidationError as exc:
                     if exc.code != "size_limit":
                         raise
-                    batch_boxes = {}
+                    if merge:
+                        yield update(state, "シートのサイズが上限を超えています。基準高を下げるか、合成をオフにしてください。")
+                        return
+            run_state = state["run"] = {"stop":False,"task":None,"started":monotonic()}
             new_batch = not only
             for item in items:
                 if run_state["stop"]:
@@ -931,8 +951,7 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
                             yield update(state, f"自動保存できませんでした。 {exc}")
                             return
             if not only and batch and merge and not run_state["stop"]:
-                _, whole, _ = make_plan(*values)
-                sheet = assemble(whole[0]["layout"],state["images"])
+                sheet = assemble(batch_layout, state["images"])
                 state["images"]["assembled"] = (sheet,{})
                 state["assembled_boxes"] = batch_boxes
                 if autosave:
@@ -950,7 +969,10 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
         action.click(handler(only), [session,retry_target,separate,combine,auto,extra_prompt,*inputs,*params], outputs,
                      show_progress="hidden", **queue).then(**refresh)
     def rebuild_sheet(state, autosave, *settings):
-        _, items, _ = make_plan(*settings, strict=False)
+        try:
+            _, items, _ = make_plan(*settings, strict=False)
+        except StateValidationError as exc:
+            raise gr.Error(str(exc)) from exc
         layout_info = items[0]["layout"]
         ids = [panel["id"] for panel in layout_info["panels"]]
         available = visible_outputs(state, ids, sheet_ids=ids)
