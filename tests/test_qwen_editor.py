@@ -7,6 +7,8 @@ from unittest.mock import patch
 import sys
 
 import gradio as gr
+import piexif
+import piexif.helper
 from PIL import Image, ImageDraw
 from forge_qwen_editor import EDITOR_PRESETS, NAMES, assemble, build_editor, make_plan, ordered_images, process_qwen
 from forge_qwen_sheet_core.adaptive_layout import ART_SIZES, FAMILIES, PORTRAIT_LANDMARKS
@@ -58,16 +60,28 @@ class QwenSheetTest(unittest.TestCase):
         stitch = Stitch()
         scripts = SimpleNamespace(ScriptRunner=object, scripts_txt2img=SimpleNamespace(alwayson_scripts=[stitch]))
         modules = SimpleNamespace(scripts=scripts, shared=SimpleNamespace(sd_model=model, opts=SimpleNamespace(qwen21_do_reference=True)))
-        args = SimpleNamespace(dynamic_args=SimpleNamespace(qwen21=True))
+        args = SimpleNamespace(dynamic_args=SimpleNamespace(qwen21=True, klein=False, ref_latents=[]))
         with patch.dict(sys.modules, {"modules": modules, "backend.args": args}):
             def sample(p):
                 p.scripts.process(p)
                 self.assertEqual(model.ref_latents, [self.front, self.hands])
                 raise ValueError("sampling interrupted")
-            with self.assertRaisesRegex(ValueError, "sampling interrupted"):
-                process_qwen(req, [self.front, self.hands], sample)
-            self.assertEqual(model.ref_latents, [])
-            self.assertIsNone(Stitch.cached_parameters)
+            for arch in ("qwen21", "klein"):
+                with self.subTest(arch=arch):
+                    args.dynamic_args.qwen21 = arch == "qwen21"
+                    args.dynamic_args.klein = arch == "klein"
+                    if args.dynamic_args.klein:
+                        modules.shared.opts.klein_do_reference = True
+                        args.dynamic_args.ref_latents = [self.front]
+                    Stitch.cached_parameters = "previous"
+                    with self.assertRaisesRegex(ValueError, "sampling interrupted"):
+                        process_qwen(req, [self.front, self.hands], sample)
+                    self.assertEqual(model.ref_latents, [])
+                    self.assertEqual(args.dynamic_args.ref_latents, [])
+                    self.assertIsNone(Stitch.cached_parameters)
+            modules.shared.opts.klein_do_reference = False
+            with self.assertRaisesRegex(ValueError, r"\[Klein\] Enable Reference"):
+                process_qwen(req, [self.front], sample)
 
     def test_auto_sheet_uses_shared_scale_and_borderless_guides(self):
         for preset in ("five", "turnaround", "head", "detail"):
@@ -150,10 +164,12 @@ class QwenSheetTest(unittest.TestCase):
             self.assertIsNot(state["images"]["body_back"], original)
             rebuild(state, True, *settings)
             self.assertEqual(state["images"]["assembled"][0].size, (880,1184))
-            saved = list(Path(out).glob("*.png"))
+            saved = list(Path(out).glob("*.webp"))
             self.assertEqual(len(saved), 2)
             with Image.open(next(p for p in saved if "body_back" in p.name)) as rear:
-                self.assertIn("rear", rear.info["parameters"])
+                self.assertEqual(rear.format, "WEBP")
+                comment = piexif.load(rear.info["exif"])["Exif"][piexif.ExifIFD.UserComment]
+                self.assertIn("rear", piexif.helper.UserComment.load(comment))
 
     def test_empty_active_size_fields_are_reported_before_rendering(self):
         def sample(*args):

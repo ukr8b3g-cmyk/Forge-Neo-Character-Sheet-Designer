@@ -1,4 +1,4 @@
-"""Qwen 2.1 reference editing in the Character Sheet tab."""
+"""Reference editing in the Forge Character Sheet tab."""
 from html import escape
 from pathlib import Path
 from itertools import groupby
@@ -7,8 +7,10 @@ import json
 from uuid import uuid4
 
 import gradio as gr
+import piexif
+import piexif.helper
 from gradio.context import Context
-from PIL import Image, ImageChops, ImageOps, PngImagePlugin
+from PIL import Image, ImageChops, ImageOps
 
 from forge_qwen_sheet_core.common.state import PART_IDS, StateValidationError
 from forge_qwen_sheet_core.adaptive_layout import FAMILIES, auto_view_size, artwork_placements
@@ -100,8 +102,14 @@ def process_qwen(p, references, process_images):
 
     class ReferenceRunner(scripts.ScriptRunner):
         def process(self, request):
-            if not dynamic_args.qwen21 or not shared.opts.qwen21_do_reference:
-                raise ValueError("Select Qwen Image 2.1 in Forge and turn on [Qwen 2.1] Enable Reference.")
+            if dynamic_args.qwen21:
+                if not shared.opts.qwen21_do_reference:
+                    raise ValueError("Turn on [Qwen 2.1] Enable Reference in Forge.")
+            elif getattr(dynamic_args, "klein", False):
+                if not shared.opts.klein_do_reference:
+                    raise ValueError("Turn on [Klein] Enable Reference in Forge.")
+            else:
+                raise ValueError("Select a Qwen Image 2.1 or FLUX.2 Klein checkpoint in Forge.")
             stitch.process(request, True, [(image, None) for image in references])
             if len(request.sd_model.ref_latents) != len(references):
                 raise ValueError("Forge did not encode all selected reference images.")
@@ -110,8 +118,10 @@ def process_qwen(p, references, process_images):
     try:
         return process_images(p)
     finally:
-        if dynamic_args.qwen21 and shared.sd_model is not None:
+        if (dynamic_args.qwen21 or getattr(dynamic_args, "klein", False)) and shared.sd_model is not None:
             stitch.reset_references(p)
+            if getattr(dynamic_args, "klein", False):
+                dynamic_args.ref_latents.clear()
             type(stitch).cached_parameters = None
 
 
@@ -166,11 +176,12 @@ def save_outputs(results, folder):
     prefix = uuid4().hex[:12]
     folder.mkdir(parents=True, exist_ok=True)
     for view, (image, record) in results.items():
-        metadata = PngImagePlugin.PngInfo()
-        metadata.add_text("parameters", record.get("info", ""))
-        path = folder / f"qwen-sheet-{prefix}-{view}.png"
+        info = record.get("info")
+        metadata = piexif.dump({"Exif": {piexif.ExifIFD.UserComment:
+            piexif.helper.UserComment.dump(info, encoding="unicode")}}) if info else b""
+        path = folder / f"qwen-sheet-{prefix}-{view}.webp"
         with path.open("xb") as file:
-            image.save(file, "PNG", pnginfo=metadata)
+            image.save(file, "WEBP", lossless=True, exif=metadata)
     return str(folder.resolve())
 
 
@@ -328,6 +339,16 @@ def render_activity(state, lang):
 
 
 FORGE_PROFILE = "Forge · qwen21"
+FORGE_PROFILES = {FORGE_PROFILE: "qwen21", "Forge · klein": "klein"}
+KLEIN_PRESET = "Klein 9B FP8 · 8 steps"
+# Forge registers the filename stem as a checkpoint alias, including in subfolders.
+KLEIN_DEFAULTS = {
+    "arch": "klein",
+    "checkpoint": "flux-2-klein-9b-fp8",
+    "modules": ["qwen_3_8b_fp8mixed.safetensors", "full_encoder_small_decoder.safetensors"],
+    "render": {"txt2img_steps": 8, "txt2img_cfg_scale": 1.0,
+               "txt2img_sampling": "Euler", "txt2img_scheduler": "Beta"},
+}
 PROFILE_OPTION = "forge_character_sheet_qwen_profiles"
 PROFILE_PARAMS = {
     "txt2img_steps": "step", "txt2img_sampling": "sampler", "txt2img_scheduler": "scheduler",
@@ -338,12 +359,20 @@ PROFILE_HOST = ("forge_ui_preset", "setting_sd_model_checkpoint", "setting_sd_mo
                 *PROFILE_PARAMS, "txt2img_seed")
 
 
-def profile_choices():
+def user_profiles():
     try:
         from modules import shared
     except ImportError:  # Standalone editor and compiler tests have no Forge host.
-        return [FORGE_PROFILE]
-    return [FORGE_PROFILE, *getattr(shared.opts, PROFILE_OPTION, {})]
+        return {}
+    return getattr(shared.opts, PROFILE_OPTION, {})
+
+
+def profile_choices():
+    return list(dict.fromkeys([*FORGE_PROFILES, KLEIN_PRESET, *user_profiles()]))
+
+
+def can_delete_profile(name):
+    return name not in FORGE_PROFILES and name in user_profiles()
 
 
 def default_profile():
@@ -372,22 +401,23 @@ def model_sampling(checkpoint, steps, cfg):
 def delete_profile(name, lang, confirmed):
     from modules import shared
     if not confirmed:
-        return gr.skip()
-    profiles = dict(getattr(shared.opts, PROFILE_OPTION, {}))
-    if name == FORGE_PROFILE or name not in profiles:
+        return gr.skip(), gr.skip()
+    profiles = dict(user_profiles())
+    if not can_delete_profile(name):
         raise gr.Error("Select a saved preset." if lang == "en" else "保存済みのプリセットを選んでください。")
     del profiles[name]
     shared.opts.set(PROFILE_OPTION, profiles)
-    if getattr(shared.opts, "forge_character_sheet_default_profile", FORGE_PROFILE) == name:
+    if name != KLEIN_PRESET and getattr(shared.opts, "forge_character_sheet_default_profile", FORGE_PROFILE) == name:
         shared.opts.set("forge_character_sheet_default_profile", FORGE_PROFILE)
     shared.opts.save(shared.config_filename)
-    return gr.update(choices=profile_choices(), value=default_profile())
+    selection = KLEIN_PRESET if name == KLEIN_PRESET else default_profile()
+    return gr.update(choices=profile_choices(), value=selection), gr.update(interactive=can_delete_profile(selection))
 
 
 def bind_profiles_if_ready(sources):
     if "_profile_controls" not in sources or not all(k in sources for k in PROFILE_HOST):
         return
-    profile, apply, name_field, save, language, steps, cfg = sources.pop("_profile_controls")
+    profile, apply, name_field, save, remove, language, steps, cfg = sources.pop("_profile_controls")
     fields = [sources[key] for key in PROFILE_HOST]
     # Quicksettings are built after extension tabs and reconstructed on a UI reload.
     for key in PROFILE_HOST[:3]:
@@ -395,81 +425,84 @@ def bind_profiles_if_ready(sources):
     def save_current(selected, name, lang, sheet_steps, sheet_cfg, arch, checkpoint, modules, *render):
         from modules import shared, sd_models
         name = (name or "").strip() or selected
-        if arch != "qwen21" or not checkpoint:
-            raise gr.Error("Select qwen21 and a checkpoint in Forge." if lang == "en" else "Forge上部でqwen21とチェックポイントを選んでください。")
-        if not name or name == FORGE_PROFILE or (name != selected and name in profile_choices()):
+        if arch not in FORGE_PROFILES.values() or not checkpoint:
+            raise gr.Error("Select qwen21 or klein and a checkpoint in Forge." if lang == "en" else "Forge上部でqwen21またはkleinとチェックポイントを選んでください。")
+        if not name or name in FORGE_PROFILES or (name != selected and name in profile_choices()):
             raise gr.Error("Enter a new name, or select the preset to update." if lang == "en" else "新しい名前を入力するか、上書きするプリセットを選んでください。")
         if sheet_steps is None or sheet_cfg is None:
             raise gr.Error("Enter steps and CFG." if lang == "en" else "ステップ数とCFGを入力してください。")
         info = sd_models.checkpoint_aliases.get(checkpoint)
         if info is None:
             raise gr.Error("Checkpoint unavailable." if lang == "en" else "チェックポイントが見つかりません。")
-        record = dict(checkpoint=info.name, modules=list(modules or []), render=dict(zip(PROFILE_HOST[3:], render, strict=True)))
+        record = dict(arch=arch, checkpoint=info.name, modules=list(modules or []), render=dict(zip(PROFILE_HOST[3:], render, strict=True)))
         record["render"].update(txt2img_steps=sheet_steps, txt2img_cfg_scale=sheet_cfg)
-        profiles = {**getattr(shared.opts, PROFILE_OPTION, {}), name: record}
+        profiles = {**user_profiles(), name: record}
         shared.opts.set(PROFILE_OPTION, profiles)
         shared.opts.save(shared.config_filename)
-        return gr.update(choices=profile_choices(), value=name), ""
+        return gr.update(choices=profile_choices(), value=name), "", gr.update(interactive=True)
 
     def apply_current(name, lang, arch, host_steps, host_cfg):
         from modules import shared, sd_models
         from modules_forge import main_entry as host
-        if "qwen21" not in [value for _,value in fields[0].choices]:
-            raise gr.Error("Qwen 2.1 is unavailable in Forge.")
-        if name == FORGE_PROFILE:
-            # Reapply even when qwen21 is already selected (no change event in that case).
-            if arch != "qwen21":
-                pair = model_sampling(shared.opts.forge_checkpoint_qwen21,
-                                      getattr(shared.opts, "qwen21_t2i_step", None) or host_steps,
-                                      getattr(shared.opts, "qwen21_t2i_cfg", host_cfg))
-                return ["qwen21", *[gr.skip() for _ in fields[1:]], *pair]
-            checkpoint = shared.opts.forge_checkpoint_qwen21 or shared.opts.sd_model_checkpoint
-            modules = [Path(v).name for v in shared.opts.forge_additional_modules_qwen21]
+        native = name in FORGE_PROFILES
+        record = user_profiles().get(name, KLEIN_DEFAULTS if name == KLEIN_PRESET else None)
+        if not native and not record:
+            raise gr.Error("Select a saved preset." if lang == "en" else "保存済みのプリセットを選んでください。")
+        target = FORGE_PROFILES[name] if native else record.get("arch", "qwen21")
+        if target not in FORGE_PROFILES.values() or target not in [value for _, value in fields[0].choices]:
+            raise gr.Error(f"{target} is unavailable in Forge.")
+        if native:
+            checkpoint = getattr(shared.opts, f"forge_checkpoint_{target}")
+            if arch != target:
+                pair = model_sampling(checkpoint, getattr(shared.opts, f"{target}_t2i_step", None) or host_steps,
+                                      getattr(shared.opts, f"{target}_t2i_cfg", host_cfg))
+                return [target, *[gr.skip() for _ in fields[1:]], *pair]
+            checkpoint = checkpoint or shared.opts.sd_model_checkpoint
+            modules = [Path(v).name for v in getattr(shared.opts, f"forge_additional_modules_{target}")]
             render = []
             for field, suffix in PROFILE_PARAMS.items():
-                value = getattr(shared.opts, "qwen21_t2i_" + suffix, None)
+                value = getattr(shared.opts, f"{target}_t2i_{suffix}", None)
                 if value is None or (suffix in ("step", "width", "height") and value == 0):
                     value = gr.skip()
                 render.append(value)
-            native = True
         else:
-            native = False
-            record = getattr(shared.opts, PROFILE_OPTION, {}).get(name)
-            if not record:
-                raise gr.Error("Select a saved preset." if lang == "en" else "保存済みのプリセットを選んでください。")
             checkpoint = record["checkpoint"]
             modules = [Path(v).name for v in record["modules"]]
-            render = [record["render"][key] for key in PROFILE_PARAMS]
-        if checkpoint not in sd_models.checkpoint_aliases or any(v not in host.module_list for v in modules):
-            raise gr.Error("A saved checkpoint, VAE or text encoder is missing." if lang == "en" else "保存したモデル・VAE・エンコーダーのいずれかが見つかりません。")
+            render = [record["render"].get(key, gr.skip()) for key in PROFILE_PARAMS]
+        missing = [checkpoint] if checkpoint not in sd_models.checkpoint_aliases else []
+        missing.extend(v for v in modules if v not in host.module_list)
+        if missing:
+            detail = escape(", ".join(map(str, missing)))
+            raise gr.Error(f"Missing in Forge: {detail}. Select your files in Forge and save the preset."
+                           if lang == "en" else f"Forge に見つかりません: {detail}。使用するファイルを Forge 上部で選び、プリセットを保存してください。")
         info = sd_models.checkpoint_aliases[checkpoint]
         checkpoint = info.short_title if shared.opts.sd_checkpoint_dropdown_use_short else info.name
         if not native:
-            # Forge recalls its qwen21 values in a second callback when switching architecture.
+            # Forge recalls the target architecture's values in a second callback.
             # Keep that callback and the visible txt2img fields in sync.
-            shared.opts.set("forge_checkpoint_qwen21", checkpoint)
-            shared.opts.set("forge_additional_modules_qwen21", [host.module_list[v] for v in modules])
-            for suffix, value in zip(PROFILE_PARAMS.values(), render, strict=True):
-                key = "qwen21_t2i_" + suffix
-                if key in shared.opts.data_labels:
-                    shared.opts.set(key, value)
+            shared.opts.set(f"forge_checkpoint_{target}", checkpoint)
+            shared.opts.set(f"forge_additional_modules_{target}", [host.module_list[v] for v in modules])
+            for field, suffix in PROFILE_PARAMS.items():
+                key = f"{target}_t2i_{suffix}"
+                if field in record["render"] and key in shared.opts.data_labels:
+                    shared.opts.set(key, record["render"][field])
         display = modules if shared.opts.sd_modules_dropdown_use_short else [host.module_map[v] for v in modules]
-        if arch != "qwen21":
-            host.dtype_change(shared.opts.forge_unet_storage_dtype_qwen21, "qwen21", save=False, refresh=False)
-        modules_changed = host.modules_change(display, "qwen21", save=False, refresh=False)
-        checkpoint_changed = host.checkpoint_change(checkpoint, "qwen21", save=False, refresh=False)
-        if arch != "qwen21" or modules_changed or checkpoint_changed:
+        if arch != target:
+            host.dtype_change(getattr(shared.opts, f"forge_unet_storage_dtype_{target}"), target, save=False, refresh=False)
+        modules_changed = host.modules_change(display, target, save=False, refresh=False)
+        checkpoint_changed = host.checkpoint_change(checkpoint, target, save=False, refresh=False)
+        if arch != target or modules_changed or checkpoint_changed:
             host.refresh_model_loading_parameters()
         shared.opts.save(shared.config_filename)
-        seed = gr.skip() if native else record["render"]["txt2img_seed"]
+        seed = gr.skip() if native else record["render"].get("txt2img_seed", gr.skip())
         pair = (render[0], render[3])
         if native:
             pair = model_sampling(info.name, host_steps if isinstance(render[0], dict) else render[0],
                                   host_cfg if isinstance(render[3], dict) else render[3])
-        return ["qwen21" if arch != "qwen21" else gr.skip(), checkpoint, display, *render, seed, *pair]
+        return [target if arch != target else gr.skip(), checkpoint, display, *render, seed, *pair]
     host_values = [sources["txt2img_steps"], sources["txt2img_cfg_scale"]]
     def checkpoint_sampling(selected, checkpoint, host_steps, host_cfg, stored):
-        from modules import shared, sd_models
+        from modules import sd_models
         if not checkpoint:
             return gr.skip(), gr.skip()
         manual = json.loads(stored or "null")
@@ -478,7 +511,7 @@ def bind_profiles_if_ready(sources):
             return manual
         info = sd_models.checkpoint_aliases.get(checkpoint)
         model = info.name if info else checkpoint
-        record = getattr(shared.opts, PROFILE_OPTION, {}).get(selected)
+        record = user_profiles().get(selected)
         if record and record["checkpoint"] == model:
             return record["render"]["txt2img_steps"], record["render"]["txt2img_cfg_scale"]
         return model_sampling(model, host_steps, host_cfg)
@@ -490,12 +523,24 @@ def bind_profiles_if_ready(sources):
     gr.on([steps.input,cfg.input], None, [fields[1],profile,steps,cfg], [],
           js="(m,p,s,c) => m && s != null && c != null ? forgeTurnaroundUI.remember('sampling',[s,c],m) : []",
           queue=False, api_name=False)
-    save.click(save_current, [profile, name_field, language, steps, cfg, *fields], [profile, name_field],
+    save.click(save_current, [profile, name_field, language, steps, cfg, *fields], [profile, name_field, remove],
                concurrency_id="forge_turnaround", api_name=False)
-    apply.click(apply_current, [profile, language, fields[0], *host_values], [*fields, steps, cfg],
+    def load_profile(name, lang, arch, host_steps, host_cfg):
+        updates = apply_current(name, lang, arch, host_steps, host_cfg)
+        checkpoint = updates[1]
+        sampling = [checkpoint, *updates[-2:]] if isinstance(checkpoint, str) else None
+        return updates, sampling
+
+    # Remember the loaded pair before updating the checkpoint dropdown. Its change
+    # handler then reads the new pair even when a previous session used 4 steps.
+    updates, sampling = gr.State(), gr.JSON(visible=False)
+    apply.click(load_profile, [profile, language, fields[0], *host_values], [updates, sampling],
                 concurrency_id="forge_turnaround", show_progress="hidden", api_name=False).success(
-                    None, [fields[1],steps,cfg], [], js="(m,s,c) => forgeTurnaroundUI.remember('sampling',[s,c],m)",
-                    queue=False, api_name=False)
+                    lambda values, _: values, [updates, sampling], [*fields, steps, cfg],
+                    js="""(_, pair) => {
+                        if (pair) forgeTurnaroundUI.remember('sampling', pair.slice(1), pair[0]);
+                        return [null, null];
+                    }""", queue=False, show_progress="hidden", api_name=False)
 
 
 def build_editor(sources, queued_image, selected_model, output_folder, stop):
@@ -588,13 +633,13 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
                     preset = button("読み込む", elem_id="forge_qwen_preset")
                     button("標準にする").click(set_default_profile, [profile,language], [],
                                               concurrency_id="forge_turnaround", api_name=False)
-                    remove = button("削除", elem_id="forge_qwen_delete_profile", interactive=default_profile() != FORGE_PROFILE)
-                    profile.change(lambda name: gr.update(interactive=name in profile_choices() and name != FORGE_PROFILE),
+                    remove = button("削除", elem_id="forge_qwen_delete_profile", interactive=can_delete_profile(default_profile()))
+                    profile.change(lambda name: gr.update(interactive=can_delete_profile(name)),
                                    profile, remove, queue=False, show_progress="hidden", api_name=False)
-                    remove.click(delete_profile, [profile, language, gr.Checkbox(value=False, visible=False)], profile,
+                    remove.click(delete_profile, [profile, language, gr.Checkbox(value=False, visible=False)], [profile, remove],
                                  js="""(name, lang) => [name, lang, window.confirm(lang === 'en'
-                                     ? 'Delete preset “' + name + '”?'
-                                     : 'プリセット「' + name + '」を削除しますか？')]""",
+                                     ? 'Delete the saved settings for “' + name + '”?'
+                                     : '「' + name + '」の保存設定を削除しますか？')]""",
                                  concurrency_id="forge_turnaround", show_progress="hidden", api_name=False)
                 with gr.Row(elem_classes=["qwen-actions","qwen-profile-controls"]):
                     steps = gr.Number(value=8, precision=0, minimum=1, label="ステップ数", scale=0, min_width=90)
@@ -602,7 +647,7 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
                     profile_name = gr.Textbox(label="保存名", lines=1, max_lines=1, min_width=145, scale=0,
                                               elem_id="forge_qwen_save_name")
                     store_profile = button("プリセットを保存", elem_id="forge_qwen_store_profile")
-                sources["_profile_controls"] = (profile, preset, profile_name, store_profile, language, steps, cfg)
+                sources["_profile_controls"] = (profile, preset, profile_name, store_profile, remove, language, steps, cfg)
                 bind_profiles_if_ready(sources)
                 with gr.Row():
                     clothing = menu("衣装の形", ["reference","pants","skirt_robe","none"],
@@ -883,7 +928,7 @@ def build_editor(sources, queued_image, selected_model, output_folder, stop):
                 raise gr.Error(str(exc)) from exc
             model = selected_model()
             if not model:
-                raise gr.Error("Select Qwen Image 2.1 in Forge.")
+                raise gr.Error("Select Qwen Image 2.1 or FLUX.2 Klein in Forge.")
             if only and key not in selected:
                 state.setdefault("extra_selection", {})[key] = list(selected)
             batch_layout = None

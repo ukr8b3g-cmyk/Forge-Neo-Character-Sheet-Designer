@@ -304,7 +304,7 @@ def open_saved(paths):
 
 
 def build_tab():
-    from forge_qwen_editor import build_editor
+    from forge_qwen_editor import FORGE_PROFILES, build_editor
     from modules import infotext_utils
 
     def import_reference(gallery, info, index):
@@ -313,12 +313,12 @@ def build_tab():
             raise gr.Error("Select an individual txt2img image.")
         return infotext_utils.image_from_url_text(gallery[0])
 
-    def qwen_model():
+    def sheet_model():
         from modules import shared
-        return selected_model() if shared.opts.forge_preset == "qwen21" else ""
+        return selected_model() if shared.opts.forge_preset in FORGE_PROFILES.values() else ""
 
     with gr.Blocks() as tab:
-        reference = build_editor(source_components, queued_image, qwen_model, output_folder, stop)
+        reference = build_editor(source_components, queued_image, sheet_model, output_folder, stop)
         if all(k in source_components for k in SOURCE_IDS[:2]):
             send = gr.Button("選択画像を取り込む", elem_id=PREFIX+"_import")
             send.click(import_reference, [*(source_components[k] for k in SOURCE_IDS[:2]), gr.Number(value=-1, visible=False)],

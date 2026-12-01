@@ -2,7 +2,7 @@
 
 # Forge Neo Character Sheet Designer
 
-**v0.9.1** · A Forge Neo extension for making character reference sheets with Qwen Image 2.1.
+**v0.9.2** · Make character reference sheets in Forge Neo with Qwen Image 2.1 or FLUX.2 Klein.
 
 Start with a character reference and generate matching portraits and full-body views. Edit the instructions for any view, regenerate that view, and review the candidate before using it in the sheet.
 
@@ -12,7 +12,7 @@ Standard 5 shows two portraits and three full-body views. Select a view below th
 
 ## Install
 
-Use a [Forge Neo build with Qwen Image 2.1 support](https://github.com/Haoming02/sd-webui-forge-classic). Set up a compatible Qwen checkpoint, text encoder, and VAE in Forge first. The extension uses Forge's existing Qwen reference integration and Python environment.
+Use a Forge Neo build that supports reference images for your chosen model. The extension uses Forge's ImageStitch integration and Python environment. [Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic)
 
 For ComfyUI, see the separate [Qwen Image 2.1 Character Sheet Designer](https://github.com/ukr8b3g-cmyk/Qwen-Image-2.1-Character-Sheet-Designer).
 
@@ -26,12 +26,28 @@ You can also run this from the Forge Neo installation folder.
 git clone https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git extensions/Forge-Neo-Character-Sheet-Designer
 ```
 
+## Models and generation presets
+
+Download the three files for the model you want to use. The Klein preset was tested with the distilled 9B FP8 checkpoint. Sign in to Hugging Face and accept Black Forest Labs' terms on the checkpoint page to download it.
+
+| Forge model folder | FLUX.2 Klein 9B FP8 | Qwen Image 2.1 Turbo |
+| --- | --- | --- |
+| `models/Stable-diffusion` | [flux-2-klein-9b-fp8.safetensors][klein-model] | [qwen_image_2.1_turbo_int8_convrot.safetensors][qwen-model] |
+| `models/text_encoder` | [qwen_3_8b_fp8mixed.safetensors][klein-encoder] | [qwen3vl_8b_int8_convrot.safetensors][qwen-encoder] |
+| `models/VAE` | [full_encoder_small_decoder.safetensors][klein-vae] | [qwen_image_2.1_vae_bf16.safetensors][qwen-vae] |
+
+Shared model folders already configured in Forge work too. Refresh Forge's model list after adding files.
+
+- **Klein** — Open **Character Sheet → Settings → Render settings → Generation preset**, select **Klein 9B FP8 · 8 steps**, and click **Load**. It selects the checkpoint, text encoder and VAE listed above and sets **8 steps, CFG 1, Euler, Beta**. Enable **[Klein] Enable Reference** in Forge.
+- **Qwen** — Select **Forge · qwen21** and click **Load** to recall your Forge Qwen configuration. On first use, select your checkpoint and both modules at the top of Forge and enable **[Qwen 2.1] Enable Reference**. [Official Qwen model card][qwen-official]
+- **Use your own files** — Choose the model family, checkpoint and modules at the top of Forge. In **Render settings**, enter a name and click **Save preset**. To update the selected Klein preset in place, leave **Save as** empty. Deleting your saved override restores the bundled Klein preset. **Forge · klein** recalls the configuration currently saved by Forge for Klein.
+
 ## Make a sheet
 
-1. Select **Qwen 2.1** in Forge and enable **[Qwen 2.1] Enable Reference**. Load your Forge generation preset if needed.
+1. Load the generation preset for your model and turn on its **Enable Reference** setting.
 2. Drop an image into **Character reference**, or send a selected result from the **txt2img** gallery.
 3. Choose a **View preset** and click **Generate**. Open **+ Add view** to choose the views individually.
-4. Select a view to inspect, enlarge, or regenerate. Use **Save sheet** to write the current results. Set the destination in **Settings → Paths for Saving → Character Sheet output folder**. With the folder setting empty, Forge uses its usual sample output folder.
+4. Select a view to inspect, enlarge, or regenerate. **Save sheet** writes lossless WebP images with Forge generation metadata when available. Set the destination in **Settings → Paths for Saving → Character Sheet output folder**. With the folder setting empty, Forge uses its usual sample output folder.
 
 | Preset | Views | Default generation |
 | --- | --- | --- |
@@ -86,15 +102,17 @@ Choose a **Target view** to regenerate or save that view. Compare a regeneration
 
 The v0.9 presets were tested on Windows Forge Neo with Qwen Image 2.1 Turbo. The 21 GPU cases included a wolf character, a four-legged cat, a fox-eared character, and a character in uniform. Individual generation helped keep the six face directions distinct. A 2,304 × 1,024 canvas with **Body 3**, **No clothing**, and the guide off preserved the cat's torso, hind legs, and tail in two tested seeds.
 
+With Klein 9B FP8 at 8 steps, individual generation produced six distinct head views in the horned-character test. Some single-pass Standard 5 sheets repeated rear views or drew height marks beside a figure. If that happens, turn on **Generate views separately** and **Also assemble a sheet**.
+
 The extension builds on [Qwen Image 2.1 Character Sheet Designer v1.5.6](https://github.com/ukr8b3g-cmyk/Qwen-Image-2.1-Character-Sheet-Designer/tree/v1.5.6). See the [bundled component notice](forge_qwen_sheet_core/NOTICE.md) and [license](forge_qwen_sheet_core/LICENSE) for the covered code and guide assets. The screenshots illustrate the interface.
 
 ## 日本語
 
-**v0.9.1** · Forge Neoで、Qwen Image 2.1を使ってキャラクターの設定画を作る拡張です。参照画像から顔と全身を複数の方向で描き、必要なビューだけ指示を直して再生成できます。
+**v0.9.2** · Forge Neoで、Qwen Image 2.1またはFLUX.2 Kleinを使ってキャラクターの設定画を作る拡張です。参照画像から顔と全身を複数の方向で描き、必要なビューだけ指示を直して再生成できます。
 
 ### インストール
 
-Qwen Image 2.1に対応するForge Neoと、対応するチェックポイント・テキストエンコーダー・VAEを用意します。 [Forge Neoのリポジトリ](https://github.com/Haoming02/sd-webui-forge-classic)
+使用するモデルの参照画像入力に対応したForge Neoを用意します。拡張はForgeのImageStitchとPython環境を使用します。 [Forge Neoのリポジトリ](https://github.com/Haoming02/sd-webui-forge-classic)
 
 ComfyUIで使う場合は、別配布の [Qwen Image 2.1 Character Sheet Designer](https://github.com/ukr8b3g-cmyk/Qwen-Image-2.1-Character-Sheet-Designer) を参照してください。
 
@@ -108,12 +126,28 @@ ComfyUIで使う場合は、別配布の [Qwen Image 2.1 Character Sheet Designe
 git clone https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git extensions/Forge-Neo-Character-Sheet-Designer
 ```
 
+### モデルの入手と切り替え
+
+使いたいモデルの列から3ファイルを用意します。Kleinプリセットで検証したのは蒸留版の9B FP8です。チェックポイントの配布ページでHugging Faceにログインし、Black Forest Labsの利用条件に同意するとダウンロードできます。
+
+| Forgeの配置先 | FLUX.2 Klein 9B FP8 | Qwen Image 2.1 Turbo |
+| --- | --- | --- |
+| `models/Stable-diffusion` | [flux-2-klein-9b-fp8.safetensors][klein-model] | [qwen_image_2.1_turbo_int8_convrot.safetensors][qwen-model] |
+| `models/text_encoder` | [qwen_3_8b_fp8mixed.safetensors][klein-encoder] | [qwen3vl_8b_int8_convrot.safetensors][qwen-encoder] |
+| `models/VAE` | [full_encoder_small_decoder.safetensors][klein-vae] | [qwen_image_2.1_vae_bf16.safetensors][qwen-vae] |
+
+Forgeに登録済みの共有モデルフォルダーも使えます。ファイルを追加したらForgeのモデル一覧を更新してください。
+
+- **Kleinを使う** — **キャラクターシート → 詳細設定 → 描画設定 → 生成プリセット**で **Klein 9B FP8 · 8 steps** を選び、**読み込む**を押します。表の3ファイルと **8ステップ・CFG 1・Euler・Beta** が一度に選ばれます。Forgeの **[Klein] Enable Reference** をオンにしてください。
+- **Qwenに戻す** — **Forge · qwen21** を選んで**読み込む**を押すと、Forgeに保存したQwenの構成が戻ります。初回はForge上部でチェックポイントと追加の2ファイルを選び、**[Qwen 2.1] Enable Reference** をオンにします。 [Qwen公式モデルカード][qwen-official]
+- **自分のモデルを使う** — Forge上部でモデル系統、チェックポイント、テキストエンコーダー、VAEを選びます。**描画設定**で保存名を入力して**プリセットを保存**すると、次回からその名前で呼び出せます。Kleinプリセット自体を更新する場合は保存名を空欄にします。保存した変更を削除すると、同梱の初期値に戻ります。**Forge · klein** ではForge本体に保存したKleinの構成を呼び出せます。
+
 ### 使い方
 
-1. Forge上部で **Qwen 2.1** を選び、**[Qwen 2.1] Enable Reference** をオンにします。
+1. 使用するモデルの生成プリセットを読み込み、そのモデルの **Enable Reference** をオンにします。
 2. **キャラクター参照**に画像をドロップするか、txt2imgの生成結果から**キャラクターシートへ送る**を使います。
 3. **ビュープリセット**を選んで**生成**を押します。方向を個別に追加・解除するときは、**＋ ビューを追加**を開きます。
-4. 修正したい画像を選び、**このビューを再生成**を押します。候補と見比べ、採用してから**シートを保存**します。保存先は **Settings → Paths for Saving → Character Sheet output folder** で指定できます。空欄の場合はForgeの画像出力先を使用します。
+4. 修正したい画像を選び、**このビューを再生成**を押します。候補を採用して**シートを保存**すると、生成情報がある画像はその情報も含めて可逆WebPで保存されます。保存先は **Settings → Paths for Saving → Character Sheet output folder** で指定できます。空欄の場合はForgeの画像出力先を使用します。
 
 | プリセット | 構成 | 初期の生成方法 |
 | --- | --- | --- |
@@ -139,4 +173,14 @@ git clone https://github.com/ukr8b3g-cmyk/Forge-Neo-Character-Sheet-Designer.git
 
 WindowsのForge NeoとQwen Image 2.1 Turboで、狼・猫・狐耳・制服の4種類を使い、GPUで21条件を比較しました。顔6面は、個別生成で左右の斜め顔を区別しやすくなりました。四足の猫では、**全身3面・衣装なし・ガイドOFF・幅2,304 × 高さ1,024 px**の設定で、2つのシードとも横向きの胴体・後脚・尾まで収まりました。
 
+Klein 9B FP8の8ステップでは、角のあるキャラクターの顔6面を個別生成で描き分けられました。標準5面を一度に生成すると、背面が重複したり、人物の横に身長目盛りが描かれたりする例がありました。その場合は**ビュー別に生成**と**個別画像をシートにも合成**をオンにしてください。
+
 レイアウトとガイド画像はQwen Image 2.1 Character Sheet Designer v1.5.6をもとにしています。収録コードとガイド素材の出典・適用範囲は、同梱資料を参照してください。 [出典](forge_qwen_sheet_core/NOTICE.md) ／ [ライセンス](forge_qwen_sheet_core/LICENSE)
+
+[klein-model]: https://huggingface.co/black-forest-labs/FLUX.2-klein-9b-fp8
+[klein-encoder]: https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/blob/main/split_files/text_encoders/qwen_3_8b_fp8mixed.safetensors
+[klein-vae]: https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/blob/main/full_encoder_small_decoder.safetensors
+[qwen-official]: https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo
+[qwen-model]: https://huggingface.co/Comfy-Org/Qwen-Image-2.1/blob/main/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors
+[qwen-encoder]: https://huggingface.co/Comfy-Org/Qwen-Image-2.1/blob/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors
+[qwen-vae]: https://huggingface.co/Comfy-Org/Qwen-Image-2.1/blob/main/vae/qwen_image_2.1_vae_bf16.safetensors

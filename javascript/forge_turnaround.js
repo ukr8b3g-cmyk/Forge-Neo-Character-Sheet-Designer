@@ -129,10 +129,10 @@ window.forgeTurnaroundUI = (() => {
     let english = false;
     const help = [
         ["#forge_turnaround_language","自動はForgeの表示言語に従います。","Auto follows the Forge language."],
-        ["#forge_qwen_preset","選んだQwen 2.1のモデル構成と生成設定をForgeに適用します。","Apply the selected Qwen 2.1 model and sampling settings in Forge."],
-        ["#forge_qwen_delete_profile","一覧で選んだユーザープリセットを削除します。","Delete the user preset selected in the list."],
-        ["#forge_qwen_store_profile","新しい名前で保存します。名前が空なら選択中のユーザープリセットを更新します。","Enter a name to save a new preset. Leave it empty to update the selected user preset."],
-        ["#forge_qwen_generate","選んだビューを生成します。Forge上部でQwen 2.1を選び、Enable Referenceをオンにしてください。","Generate the selected views. Select Qwen 2.1 in Forge and enable reference conditioning."],
+        ["#forge_qwen_preset","選んだモデル構成と生成設定をForgeに適用します。","Apply the selected model and sampling settings in Forge."],
+        ["#forge_qwen_delete_profile","選択中の保存設定を削除します。同梱のKleinプリセットは初期値に戻ります。","Delete the saved settings. For the bundled Klein preset, this restores its defaults."],
+        ["#forge_qwen_store_profile","保存名を入れると新規保存します。空欄にすると、選択中のユーザープリセットか同梱のKleinプリセットを更新します。","Enter a new name, or leave it empty to update the selected user preset or bundled Klein preset."],
+        ["#forge_qwen_generate","Forge上部でQwen 2.1またはKleinを選び、そのモデルのEnable Referenceをオンにして、選んだビューを生成します。","Select Qwen 2.1 or Klein in Forge, enable reference conditioning for that model, and generate the selected views."],
         ["#forge_qwen_stop","このシートの生成を中断します。","Stop generation for this sheet."],
         [".qwen-drop","画像ファイルをここへドロップするか、クリックして選びます。","Drop an image file here, or click to choose one."],
         ["#forge_qwen_view_presets","この組み合わせをビュー選択に反映します。あとから個別に変更できます。","Select this set of views, then adjust individual views."],
